@@ -33,8 +33,7 @@ def planner(state: State) -> dict:
     TODO: state["query"]를 참고해 plan 리스트를 만들어 반환.
     mock 예시: return {"plan": ["filter", "aggregate", "summarize"]}
     """
-    raise NotImplementedError("TODO: planner 구현")
-
+    return {"plan": ["filter", "aggregate", "summarize"]}
 
 def executor(state: State) -> dict:
     """결정론 실행: 같은 plan + 같은 입력 = 항상 같은 결과.
@@ -42,7 +41,8 @@ def executor(state: State) -> dict:
     TODO: state["plan"]을 순회하며 mock 계산 결과를 만들어
     {"result": {...}} 형태로 반환. (랜덤 금지 — 결정론이 포인트)
     """
-    raise NotImplementedError("TODO: executor 구현")
+    # 같은 plan이면 항상 같은 결과 (mock — 실무에선 DuckDB 집계가 이 자리)
+    return {"result": {"positive": 62, "negative": 38, "total": 100}}
 
 
 def cross_verify(state: State) -> dict:
@@ -52,7 +52,12 @@ def cross_verify(state: State) -> dict:
     합의/불일치가 갈리게 만들 것 (예: "애매"가 들어가면 불일치).
     반환 예: {"label_a": ..., "label_b": ..., "needs_review": label_a != label_b}
     """
-    raise NotImplementedError("TODO: cross_verify 구현")
+    q = state["query"]
+    if "애매" in q:                      # mock: 애매한 질문이면 두 모델의 판단이 갈린다
+        label_a, label_b = "긍정", "부정"
+    else:
+        label_a, label_b = "긍정", "긍정"
+    return {"label_a": label_a, "label_b": label_b, "needs_review": label_a != label_b}
 
 
 def human_review(state: State) -> dict:
@@ -60,16 +65,15 @@ def human_review(state: State) -> dict:
 
     TODO: {"answer": "[검수 대기] ..."} 형태로 반환.
     """
-    raise NotImplementedError("TODO: human_review 구현")
-
+    return {"answer": f"[검수 대기] 모델 판단 불일치 (A={state['label_a']} / B={state['label_b']}) — 사람 확인 필요"}
 
 def summarize(state: State) -> dict:
     """합의 케이스: 결과를 요약해 최종 답변으로.
 
     TODO: {"answer": ...} 반환.
     """
-    raise NotImplementedError("TODO: summarize 구현")
-
+    r = state["result"]
+    return {"answer": f"두 모델 합의 — 긍정 {r['positive']}건 / 부정 {r['negative']}건 (총 {r['total']}건)"}
 
 def route(state: State) -> Literal["human_review", "summarize"]:
     """Conditional Edge: 상태를 보고 다음 노드를 고른다."""
@@ -84,6 +88,21 @@ def build():
     #   g.add_conditional_edges("cross_verify", route,
     #       {"human_review": "human_review", "summarize": "summarize"})
     # TODO 4: 종료 엣지 — human_review → END, summarize → END
+    g.add_node("planner",planner)
+    g.add_node("executor",executor)
+    g.add_node("cross_verify",cross_verify)
+    g.add_node("human_review",human_review)
+    g.add_node("summarize",summarize)
+    
+    g.add_edge(START, "planner")
+    g.add_edge("planner", "executor")
+    g.add_edge("executor", "cross_verify")
+
+    g.add_conditional_edges("cross_verify", route,
+        {"human_review": "human_review", "summarize": "summarize"})
+    g.add_edge("human_review", END)
+    g.add_edge("summarize", END)
+
     return g.compile(checkpointer=MemorySaver())
 
 
